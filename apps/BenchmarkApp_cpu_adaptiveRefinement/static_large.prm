@@ -1,31 +1,32 @@
-// STATIC refinement case, LARGE version: static.prm at 3 times the resolution in every direction
-// (D = 45 cells on the finest level), with the same 8 x 3 x 3 root blocks (64 + 64 blocks) and the same physical
-// time. Blocks have 48 x 60 x 60 = 172,800 cells. No adaptive refinement.
+// STATIC refinement case, LARGE version: 4 x 3 x 3 root blocks with 128 x 64 x 64 = 524,288 cells
+// per block, D = 48 cells on the finest level, same physical time as static.prm. The middle row of root blocks is
+// on the finest level (32 + 32 blocks). No adaptive refinement.
 //
 // Minimal refinement benchmark: one actuator line turbine (MEXICO rotor) in a fully periodic box with uniform initial
 // flow, one refinement level. Same case as BenchmarkApp_gpu_adaptiveRefinement/static_large.prm.
-// Cells: 22.1 M (11.1 M per level), 33.2 M cell updates per time step.
-// Memory: about 8.4 GB (measured: 2.1 GB per process with 4 processes).
-// About 9 to 14 hours on 4 cores of this machine (4 to 6 MLUPS).
+// Cells: 33.6 M (16.8 M per level), 50.3 M cell updates per time step.
+// Memory: about 10.7 GB (measured: 2.6 GB per process with 4 processes).
+// About 10 hours on 4 cores of this machine (9 MLUPS).
 
 DomainSetup
 {
-    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 96 x 120 x 120 cells, i.e. the
-    // 8 x 3 x 3 root blocks of the small case at 3 times the resolution.
-    domainSize    < 768, 360, 360 >;
-    cellsPerBlock < 48, 60, 60 >;   // cells per block on every level (even numbers)
+    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 256 x 128 x 128 cells, i.e.
+    // 4 x 3 x 3 root blocks. In y and z this is the small case at 3.2 times the resolution (root block = 8/3 D); in x
+    // the domain is 21.3 D long instead of 17.1 D.
+    domainSize    < 1024, 384, 384 >;
+    cellsPerBlock < 128, 64, 64 >;   // cells per block on every level (even numbers)
 
     Refinement {
         // Finest level. The turbine region always stays on this level, and the depth of the forest is fixed.
         numLevels       1;
         BoundaryLayer   0;
 
-        // Static refinement of the middle row of root blocks (x: whole domain, y and z: root block [120, 240]). The box
+        // Static refinement of the middle row of root blocks (x: whole domain, y and z: root block [128, 256]). The box
         // is one cell smaller than the root blocks, so that the neighbouring rows are not touched. No adaptive
         // refinement (no 'Adaptive' block).
         AABB {
             global {
-                MiddleRow { min <0, 121, 121>; max <768, 239, 239>; level 1; }
+                MiddleRow { min <0, 129, 129>; max <1024, 255, 255>; level 1; }
             }
         }
     }
@@ -33,13 +34,13 @@ DomainSetup
 
 Parameters
 {
-    timesteps          6001;   // same physical time as the 2001 steps of the small case; one flow-through of the
-                               // domain takes about 13300 time steps, the wake reaches x = 768 after at least
-                               // 10800 time steps
+    timesteps          6401;   // same physical time as the 2001 steps of the small case; one flow-through of the
+                               // domain takes about 17700 time steps, the wake reaches x = 1024 after at least
+                               // 15100 time steps
     remainingTimeLoggerFrequency 10; // in seconds
 
     length_SI          4.5;
-    length_LU          45;   // 3 x 15
+    length_LU          48;   // 3.2 x 15
 
     velocity_SI        10.05;
     velocity_LU        0.05773502691896259;
@@ -69,9 +70,10 @@ WindFarm{
 
     Turbine1
     {
-        // turbine AABB [121.5, 166.5] x [157.5, 202.5] x [159.6, 204.6] inside the root block [96, 192] x [120, 240]^2
-        basePoint             <144, 180, 180>;
-        diameter_LU           45;
+        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [0, 256] x [128, 256]^2;
+        // 3.2 D behind the inflow as in the small case
+        basePoint             <153.6, 192, 192>;
+        diameter_LU           48;
         hubRotationalVelocity <0,0,44.5163679>;
         towerDescription      Mexico.tower;
         bladeDescription      Mexico.blade;
@@ -93,7 +95,7 @@ WindFarm{
 
 StabilityChecker
 {
-    checkFrequency 300;
+    checkFrequency 320;
     streamOutput   false;
     vtkOutput      false;
 }
@@ -101,7 +103,7 @@ StabilityChecker
 Output
 {
     VTK {
-        writeFrequency  0;        // velocity field and domain decomposition, e.g. 300 (about 1.8 GB per output)
+        writeFrequency  0;        // velocity field and domain decomposition, e.g. 320 (about 2.7 GB per output)
         baseFolder      vtk_out;
     }
 }

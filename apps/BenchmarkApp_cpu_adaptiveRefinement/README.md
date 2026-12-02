@@ -54,23 +54,23 @@ The GPU version is [`BenchmarkApp_gpu_adaptiveRefinement`](../BenchmarkApp_gpu_a
 
 ### Large cases
 
-`adaptive_large.prm`, `static_large.prm` and `uniform_large.prm` are the same three cases at 3 times the resolution
-in every direction, with the same root blocks and the same physical time (6001 time steps). They are identical to the
-GPU files of the same name, except for `gpuEnabledMPI` and the stability check frequency. The
-[GPU README](../BenchmarkApp_gpu_adaptiveRefinement/README.md#large-cases-for-modern-gpus) lists the scaled
-parameters and when the wake reaches the end of the domain.
+`adaptive_large.prm`, `static_large.prm` and `uniform_large.prm` are the three cases on 4 x 3 x 3 root blocks with
+128 x 64 x 64 cells per block, with the same physical time as the small cases (6401 time steps). They are identical
+to the GPU files of the same name, except for `gpuEnabledMPI` and the stability check frequency. The
+[GPU README](../BenchmarkApp_gpu_adaptiveRefinement/README.md#large-cases-for-modern-gpus) describes the geometry and
+when the wake reaches the end of the domain.
 
-| File | Cells | Cell updates per time step | Memory | Time, 4 cores of this machine |
-|---|---|---|---|---|
-| `uniform_large.prm` | 99.5 M | 199.1 M | about 38 GB | about 55 to 85 h |
-| `static_large.prm` | 22.1 M | 33.2 M | about 8.4 GB (measured) | about 9 to 14 h |
-| `adaptive_large.prm` | 13.7 M at the start, growing with the wake | 15.0 M at the start | 5.1 GB at the start (measured) | |
+| File | Blocks (L0 + L1) | Cells | Cell updates per time step | Memory | Time, 4 cores of this machine |
+|---|---|---|---|---|---|
+| `uniform_large.prm` | 0 + 288 | 151.0 M | 302.0 M | about 47 GB | about 60 h |
+| `static_large.prm` | 32 + 32 | 33.6 M | 50.3 M | 10.7 GB (measured) | about 10 h |
+| `adaptive_large.prm` | 35 + 8 at the start | 22.5 M at the start, growing with the wake | 26.7 M at the start | 7.2 GB at the start (measured) | |
 
-* The app needs about 380 bytes per cell.
-* The times are extrapolated from 4 to 6 MLUPS (3 time steps on 4 cores) to 6001 time steps. Run these cases on a
+* The app needs about 310 bytes per cell.
+* The times are extrapolated from 9 MLUPS (3 time steps on 4 cores) to 6401 time steps. Run these cases on a
   cluster.
 * The forest is not rebalanced after a refresh, so new fine blocks stay on the process of their parent. Use at most
-  one process per block: 79 blocks at the start of the adaptive case, 128 in the static case and 576 in the uniform
+  one process per block: 43 blocks at the start of the adaptive case, 64 in the static case and 288 in the uniform
   case.
 
 ## How it works

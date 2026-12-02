@@ -296,6 +296,10 @@ namespace turbine_core {
         domain::DomainSetup domainSetup ( globalConfig, boundarySetup.periodicity() );
         WALBERLA_CHECK(!domainSetup.snapshotHandler_->loadSnapshot, "Snapshots are not supported in the benchmark app.")
 
+        // Fine blocks appear at run time, so processes may start with coarse blocks only (at least one block per
+        // process is still required).
+        domainSetup.requireFineBlockPerProcess_ = false;
+
         StaticRefinementHandler_T staticRefinementHandler{ domainConfig, &farm, boundarySetup.environmentSetup() };
         auto blocks = domainSetup.createStructuredBlockForest(staticRefinementHandler, fieldGhostLayers);
 

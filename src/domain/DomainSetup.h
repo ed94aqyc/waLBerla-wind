@@ -117,6 +117,10 @@ namespace turbine_core {
             // IO defines
             bool outputSetupForest_;
 
+            // Require at least one block on the finest level per MPI process. Adaptive refinement apps switch this
+            // off: their fine blocks appear at run time, so processes may start with coarse blocks only.
+            bool requireFineBlockPerProcess_{true};
+
             // snapshot
             std::unique_ptr<SnapshotHandler> snapshotHandler_;
 
@@ -325,12 +329,37 @@ namespace turbine_core {
 
             auto numberOfProcesses = uint_t(walberla::MPIManager::instance()->numProcesses());
 
-            WALBERLA_CHECK(forest->getNumberOfBlocks(forest->getDepth()) >= numberOfProcesses,
-                           "You have to have at least as many fine blocks as MPI processes in mesh refinement.")
+            if(requireFineBlockPerProcess_) {
+                WALBERLA_CHECK(forest->getNumberOfBlocks(forest->getDepth()) >= numberOfProcesses,
+                               "You have to have at least as many fine blocks as MPI processes in mesh refinement.")
+            } else {
+                // Every level is distributed over the processes separately, so every process gets a block if one
+                // level has at least as many blocks as there are processes.
+                uint_t maxBlocksPerLevel{0};
+                for(uint_t level = 0; level <= forest->getDepth(); ++level) {
+                    maxBlocksPerLevel = std::max(maxBlocksPerLevel, forest->getNumberOfBlocks(level));
+                }
+                WALBERLA_CHECK(maxBlocksPerLevel >= numberOfProcesses,
+                               "You have to have at least as many blocks on one level as MPI processes (at most "
+                               << maxBlocksPerLevel << " blocks per level, " << numberOfProcesses << " processes).")
+            }
 
+            // StaticLevelwiseCurveBalanceWeighted returns the number of processes used on the finest level, not on all
+            // levels. With fewer fine blocks than processes, waLBerla would then reject the distribution. Return the
+            // number of processes that actually hold blocks instead.
+            auto levelwiseBalance = [](walberla::SetupBlockForest & setupForest, const uint_t numProcesses,
+                                       const walberla::memory_t memoryLimit) {
+                walberla::blockforest::StaticLevelwiseCurveBalanceWeighted(true)(setupForest, numProcesses, memoryLimit);
+                std::vector< walberla::SetupBlock * > setupBlocks;
+                setupForest.getBlocks(setupBlocks);
+                uint_t usedProcesses{0};
+                for(const auto * setupBlock : setupBlocks) {
+                    usedProcesses = std::max(usedProcesses, setupBlock->getTargetProcess() + uint_t(1));
+                }
+                return usedProcesses;
+            };
 
-            forest->balanceLoad(walberla::blockforest::StaticLevelwiseCurveBalanceWeighted(true), numberOfProcesses, real_t(0),
-                                processMemoryLimit_, false);
+            forest->balanceLoad(levelwiseBalance, numberOfProcesses, real_t(0), processMemoryLimit_, false);
 
             WALBERLA_ROOT_SECTION() {
                 if (outputSetupForest_) {

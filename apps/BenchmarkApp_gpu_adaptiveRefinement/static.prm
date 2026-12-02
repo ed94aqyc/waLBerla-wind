@@ -13,7 +13,7 @@ DomainSetup
     // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 32 x 40 x 40 cells, i.e. 8 x 3 x 3
     // root blocks. The wider blocks in y and z keep the wake within the middle row of root blocks.
     domainSize    < 256, 120, 120 >;
-    cellsPerBlock < 16, 20, 20 >;   // cells per block on every level (even numbers)
+    cellsPerBlock < 64, 20, 20 >;   // cells per block on every level (even numbers)
 
     Refinement {
         // Finest level. The turbine region always stays on this level, and the depth of the forest is fixed.
