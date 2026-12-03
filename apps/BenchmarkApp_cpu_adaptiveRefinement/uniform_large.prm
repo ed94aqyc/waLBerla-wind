@@ -1,20 +1,19 @@
-// UNIFORM case, LARGE version: 4 x 3 x 3 root blocks with 128 x 64 x 64 = 524,288 cells per
-// block, D = 48 cells on the finest level, same physical time as uniform.prm. The whole domain is on the finest
-// level (288 blocks). No adaptive refinement.
+// UNIFORM case, LARGE version: 8 x 3 x 3 root blocks, blocks of 64^3 = 262,144 cells, D = 48 cells on the finest
+// level, 100 time steps (performance measurement). The whole domain is on the finest level (576 blocks). No
+// adaptive refinement.
 //
 // Minimal refinement benchmark: one actuator line turbine (MEXICO rotor) in a fully periodic box with uniform initial
 // flow, one refinement level. Same case as BenchmarkApp_gpu_adaptiveRefinement/uniform_large.prm.
-// Cells: 151.0 M, 302.0 M cell updates per time step (1.9e12 for the 6401 time steps).
-// Memory: about 47 GB.
-// Needs a cluster: about 60 hours on 4 cores of this machine (9 MLUPS).
+// Cells: 151.0 M, 302.0 M cell updates per time step.
+// Memory: about 52 GB (345 bytes per cell).
 
 DomainSetup
 {
-    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 256 x 128 x 128 cells, i.e.
-    // 4 x 3 x 3 root blocks. In y and z this is the small case at 3.2 times the resolution (root block = 8/3 D); in x
-    // the domain is 21.3 D long instead of 17.1 D.
+    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 128 x 128 x 128 cells, i.e.
+    // 8 x 3 x 3 root blocks (as in the small case). In y and z this is the small case at 3.2 times the resolution
+    // (root block = 8/3 D); in x the domain is 21.3 D long instead of 17.1 D.
     domainSize    < 1024, 384, 384 >;
-    cellsPerBlock < 128, 64, 64 >;   // cells per block on every level (even numbers)
+    cellsPerBlock < 64, 64, 64 >;    // cells per block on every level (even numbers)
 
     Refinement {
         // Finest level, on which the whole domain is.
@@ -32,9 +31,8 @@ DomainSetup
 
 Parameters
 {
-    timesteps          6401;   // same physical time as the 2001 steps of the small case; one flow-through of the
-                               // domain takes about 17700 time steps, the wake reaches x = 1024 after at least
-                               // 15100 time steps
+    timesteps          100;    // performance measurement; the turbine wake needs at least 15100 time steps to
+                               // reach the end of the domain
     remainingTimeLoggerFrequency 10; // in seconds
 
     length_SI          4.5;
@@ -68,7 +66,7 @@ WindFarm{
 
     Turbine1
     {
-        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [0, 256] x [128, 256]^2;
+        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [128, 256]^3;
         // 3.2 D behind the inflow as in the small case
         basePoint             <153.6, 192, 192>;
         diameter_LU           48;

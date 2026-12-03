@@ -31,46 +31,50 @@ mpirun -np 2 sh -c 'CUDA_VISIBLE_DEVICES=$OMPI_COMM_WORLD_LOCAL_RANK exec ./Benc
 
 ## Large cases for modern GPUs
 
-`adaptive_large.prm`, `static_large.prm` and `uniform_large.prm` are the three cases on 4 x 3 x 3 root blocks with
-128 x 64 x 64 cells per block (root blocks of 256 x 128 x 128 cells), with the same physical time as the small cases.
+`adaptive_large.prm`, `static_large.prm` and `uniform_large.prm` are the three cases on 8 x 3 x 3 root blocks (as in
+the small cases) with blocks of 64^3 cells (root blocks of 128^3 cells). The static and uniform cases run 100 time
+steps for performance measurements. The adaptive case runs 15000 time steps with a refresh every 500 time steps, so
+that the wake develops through almost the whole domain.
 
-| Case | Blocks (L0 + L1) | Cells | Cell updates per time step | GPU memory | Pinned host memory |
-|---|---|---|---|---|---|
-| `uniform_large.prm` | 0 + 288 | 151.0 M | 302.0 M | about 68 GB | about 24 GB |
-| `static_large.prm` | 32 + 32 | 33.6 M | 50.3 M | about 15 GB | about 5.3 GB |
-| `adaptive_large.prm` | 35 + 8 at the start, growing with the wake | 22.5 M at the start | 26.7 M at the start | about 10 GB at the start | about 3.6 GB at the start |
+| Case | Blocks (L0 + L1) | Cells | Cell updates per time step | GPU memory | Pinned host memory | Max. MPI processes |
+|---|---|---|---|---|---|---|
+| `uniform_large.prm` | 0 + 576 | 151.0 M | 302.0 M | about 95 GB | about 25 GB | 576 |
+| `static_large.prm` | 64 + 64 | 33.6 M | 50.3 M | about 21 GB | about 5.5 GB | 64 |
+| `adaptive_large.prm` | 71 + 8 at the start, at most 64 + 64 | 20.7 M at the start, at most 33.6 M | 22.8 M at the start, at most 50.3 M | about 13 GB at the start, at most 21 GB | about 3.4 GB at the start, at most 5.5 GB | 71 |
 
 * **Geometry.**
   * `domainSize <1024,384,384>`, D = 48 cells (`diameter_LU` and `length_LU`), `basePoint <153.6,192,192>`.
   * In y and z this is the small case at 3.2 times the resolution: the turbine sits in the middle root block, which
     is 8/3 D wide.
   * In x the turbine is 3.2 D behind the inflow, as in the small case. The domain is 21.3 D long instead of 17.1 D.
-* **Time.**
-  * Time steps, refinement frequency and stability check frequency are x 3.2: 6401 time steps, refinement every
-    320 steps.
-  * Refinement limits are / 3.2, because the velocity difference per cell scales with the cell size.
-  * SI parameters and LU velocity are unchanged.
+* **Adaptive refinement.**
+  * The refinement limits are those of the small case / 3.2, because the velocity difference per cell scales with
+    the cell size.
+  * `Region` restricts the refinement to the middle row of root blocks, so the forest grows at most to that of the
+    static case.
 * **Wake.**
   * The wake reaches the end of the domain (870 cells or 81.6 m behind the rotor) after at least 15,100 time steps
-    (8.1 s) at the free-stream velocity. Probably closer to 21,000 steps, since the wake front is slower.
-  * The 6401 time steps bring it to about x = 410–520. Set `-Parameters.timesteps=...` for longer runs.
+    (8.1 s) at the free-stream velocity, probably closer to 21,000 steps, since the wake front is slower.
   * The domain is periodic: the wake re-enters at x = 0 and reaches the turbine again after one flow-through
     (17,700 steps at the free-stream velocity).
 * **Memory.**
-  * About 235 MB per block on the GPU (single precision). Measured: 2.2 GB for 9 blocks on a GTX 980 Ti, including
-    the CUDA context. In addition, 83 MB per block of pinned host memory for the CPU mirrors.
-  * A field row of 128 + 4 ghost cells (132 floats) is padded to 192 floats: the pitch of waLBerla's GPU fields is a
-    multiple of 256 bytes. That is 45 % more GPU memory than unpadded. 124 cells in x would avoid the padding.
-  * The uniform case needs an 80 GB GPU, or two GPUs with one MPI process each.
+  * About 165 MB per block on the GPU (single precision). Measured: 1.5 GB for 9 blocks on a GTX 980 Ti, including
+    the CUDA context. In addition, 43 MB per block of pinned host memory for the CPU mirrors.
+  * A field row of 64 + 4 ghost cells (68 floats) is padded to 128 floats: the pitch of waLBerla's GPU fields is a
+    multiple of 256 bytes. That is 88 % more GPU memory than unpadded. 60 cells in x would avoid the padding.
+  * The uniform case does not fit on an 80 GB GPU. Use two GPUs with one MPI process each.
+* **Processes.** Every process needs a block at the start. The blocks of each level are distributed separately, so at
+  most as many processes as the largest number of blocks on one level can be used (last column).
 * **Output.** VTK output is off (`writeFrequency 0`); one output of the uniform case would be about 12 GB. Every
-  stability check (every 1280 steps) copies all PDFs to the host, up to 19 GB.
+  stability check (every 1280 steps) copies all PDFs to the host: 20 GB in the uniform case, 4.3 GB in the static
+  case.
 * **Build.** Set `CMAKE_CUDA_ARCHITECTURES` for the target GPU, for example 80 for A100 or 90 for H100, and use single
   precision (`WALBERLA_DOUBLE_ACCURACY=OFF`).
 * **Status.**
   * The static and adaptive cases ran for 3 time steps with the CPU app. The forests and cell counts are as in the
     table.
-  * On a GPU, only a cut-down adaptive case ran (2 x 1 x 1 root blocks, 9 blocks, 3 time steps, a refresh in every
-    step, 56 MLUPS on a GTX 980 Ti). The full cases don't fit on the 6 GB GPUs of this machine.
+  * On a GPU, only a cut-down adaptive case ran (2 x 1 x 1 root blocks, 9 blocks, 20 time steps, 93 MLUPS on a
+    GTX 980 Ti). The full cases don't fit on the 6 GB GPUs of this machine.
 
 ## Differences to the CPU version
 
@@ -94,9 +98,8 @@ mpirun -np 2 sh -c 'CUDA_VISIBLE_DEVICES=$OMPI_COMM_WORLD_LOCAL_RANK exec ./Benc
     `main.cu` rejects block-wise kernels.
 * **Stability checker and VTK.** The PDFs are copied to the CPU only at the steps where the stability checker
   checks. The velocity is copied only at the steps where VTK output is written.
-* **Timing.** The time loop uses the `DeviceSynchronizePolicy` and the per-kernel functions of
-  `BasicRecursiveTimeStepGPU::addRefinementToTimeLoop`, as in `BenchmarkApp_gpu_staticRefinement`. The adaptive
-  refinement timing additionally lists the GPU-CPU transfers.
+* **Timing.** The time loop uses the `DeviceSynchronizePolicy`, so the timer of every routine includes its kernels.
+  The adaptive refinement timing additionally lists the GPU-CPU transfers.
 * **Parameter `gpuEnabledMPI`** (in `Parameters`, default `false`): enables CUDA-aware MPI for the PDF communication.
 
 ## Validation and performance

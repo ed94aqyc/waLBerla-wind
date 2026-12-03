@@ -1,23 +1,22 @@
-// UNIFORM case, LARGE version for modern GPUs: 4 x 3 x 3 root blocks with 128 x 64 x 64 = 524,288 cells per
-// block, D = 48 cells on the finest level, same physical time as uniform.prm. The whole domain is on the finest
-// level (288 blocks). No adaptive refinement.
+// UNIFORM case, LARGE version for modern GPUs: 8 x 3 x 3 root blocks, blocks of 64^3 = 262,144 cells, D = 48 cells
+// on the finest level, 100 time steps (performance measurement). The whole domain is on the finest level
+// (576 blocks). No adaptive refinement.
 //
 // Minimal refinement benchmark on GPUs (one GPU per MPI process): one actuator line turbine (MEXICO rotor) in a
 // fully periodic box with uniform initial flow, one refinement level.
-// Cells: 151.0 M, 302.0 M cell updates per time step (1.9e12 for the 6401 time steps).
-// Memory: about 68 GB on the GPU (an 80 GB GPU, or two GPUs with one MPI process each) and 24 GB pinned host memory.
-// Memory: about 235 MB per block on the GPU (measured: 2.2 GB for 9 blocks on a GTX 980 Ti) and 83 MB per block
-// of pinned host memory for the CPU mirrors.
+// Cells: 151.0 M, 302.0 M cell updates per time step.
+// Memory: about 95 GB on the GPU (more than an 80 GB GPU: use two GPUs with one MPI process each) and 25 GB pinned
+// host memory (165 MB and 43 MB per block).
 
 DomainSetup
 {
-    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 256 x 128 x 128 cells, i.e.
-    // 4 x 3 x 3 root blocks. In y and z this is the small case at 3.2 times the resolution (root block = 8/3 D); in x
-    // the domain is 21.3 D long instead of 17.1 D.
-    // On the GPU, a field row of 128 + 4 ghost cells (132 floats) is padded to 192 floats (768 bytes; the pitch is a
-    // multiple of 256 bytes), i.e. 45 % more GPU memory. 124 cells in x would avoid the padding.
+    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 128 x 128 x 128 cells, i.e.
+    // 8 x 3 x 3 root blocks (as in the small case). In y and z this is the small case at 3.2 times the resolution
+    // (root block = 8/3 D); in x the domain is 21.3 D long instead of 17.1 D.
+    // On the GPU, a field row of 64 + 4 ghost cells (68 floats) is padded to 128 floats (512 bytes; the pitch is a
+    // multiple of 256 bytes), i.e. 88 % more GPU memory. 60 cells in x would avoid the padding.
     domainSize    < 1024, 384, 384 >;
-    cellsPerBlock < 128, 64, 64 >;   // cells per block on every level (even numbers)
+    cellsPerBlock < 64, 64, 64 >;    // cells per block on every level (even numbers)
 
     Refinement {
         // Finest level, on which the whole domain is.
@@ -35,9 +34,8 @@ DomainSetup
 
 Parameters
 {
-    timesteps          6401;   // same physical time as the 2001 steps of the small case; one flow-through of the
-                               // domain takes about 17700 time steps, the wake reaches x = 1024 after at least
-                               // 15100 time steps
+    timesteps          100;    // performance measurement; the turbine wake needs at least 15100 time steps to
+                               // reach the end of the domain
     remainingTimeLoggerFrequency 10; // in seconds
 
     length_SI          4.5;
@@ -73,7 +71,7 @@ WindFarm{
 
     Turbine1
     {
-        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [0, 256] x [128, 256]^2;
+        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [128, 256]^3;
         // 3.2 D behind the inflow as in the small case
         basePoint             <153.6, 192, 192>;
         diameter_LU           48;
@@ -98,7 +96,7 @@ WindFarm{
 
 StabilityChecker
 {
-    checkFrequency 1280;   // every check copies all PDFs to the host (up to 19 GB in the uniform case)
+    checkFrequency 1280;   // every check copies all PDFs to the host (20 GB)
     streamOutput   false;
     vtkOutput      false;
 }

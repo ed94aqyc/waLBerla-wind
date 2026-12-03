@@ -54,24 +54,26 @@ The GPU version is [`BenchmarkApp_gpu_adaptiveRefinement`](../BenchmarkApp_gpu_a
 
 ### Large cases
 
-`adaptive_large.prm`, `static_large.prm` and `uniform_large.prm` are the three cases on 4 x 3 x 3 root blocks with
-128 x 64 x 64 cells per block, with the same physical time as the small cases (6401 time steps). They are identical
-to the GPU files of the same name, except for `gpuEnabledMPI` and the stability check frequency. The
+`adaptive_large.prm`, `static_large.prm` and `uniform_large.prm` are the three cases on 8 x 3 x 3 root blocks with
+blocks of 64^3 cells. The static and uniform cases run 100 time steps for performance measurements, the adaptive case
+15000 time steps with a refresh every 500 time steps. They are identical to the GPU files of the same name, except for
+`gpuEnabledMPI` and the stability check frequency. The
 [GPU README](../BenchmarkApp_gpu_adaptiveRefinement/README.md#large-cases-for-modern-gpus) describes the geometry and
 when the wake reaches the end of the domain.
 
-| File | Blocks (L0 + L1) | Cells | Cell updates per time step | Memory | Time, 4 cores of this machine |
+| File | Blocks (L0 + L1) | Cells | Cell updates per time step | Memory | Max. MPI processes |
 |---|---|---|---|---|---|
-| `uniform_large.prm` | 0 + 288 | 151.0 M | 302.0 M | about 47 GB | about 60 h |
-| `static_large.prm` | 32 + 32 | 33.6 M | 50.3 M | 10.7 GB (measured) | about 10 h |
-| `adaptive_large.prm` | 35 + 8 at the start | 22.5 M at the start, growing with the wake | 26.7 M at the start | 7.2 GB at the start (measured) | |
+| `uniform_large.prm` | 0 + 576 | 151.0 M | 302.0 M | about 52 GB | 576 |
+| `static_large.prm` | 64 + 64 | 33.6 M | 50.3 M | 11.5 GB (measured) | 64 |
+| `adaptive_large.prm` | 71 + 8 at the start, at most 64 + 64 | 20.7 M at the start, at most 33.6 M | 22.8 M at the start, at most 50.3 M | 7.2 GB at the start (measured), at most 11.5 GB | 71 |
 
-* The app needs about 310 bytes per cell.
-* The times are extrapolated from 9 MLUPS (3 time steps on 4 cores) to 6401 time steps. Run these cases on a
-  cluster.
-* The forest is not rebalanced after a refresh, so new fine blocks stay on the process of their parent. Use at most
-  one process per block: 43 blocks at the start of the adaptive case, 64 in the static case and 288 in the uniform
-  case.
+* The app needs about 345 bytes per cell.
+* On 4 cores of this machine, 3 time steps ran at 21–24 MLUPS. At that rate, the static case takes about 4 minutes,
+  the uniform case about 25 minutes, and the adaptive case several hours (4–9 h, depending on how fast the forest
+  grows).
+* Every process needs a block at the start. The blocks of each level are distributed separately, so at most as many
+  processes as the largest number of blocks on one level can be used (last column). The forest is not rebalanced
+  after a refresh, so new fine blocks stay on the process of their parent.
 
 ## How it works
 
@@ -84,6 +86,10 @@ when the wake reaches the end of the domain.
   * All other blocks are refined by one level where the velocity gradient measure exceeds `upperLimit`, and coarsened
     by one level where it is below `lowerLimit`. The measure is the one from the waLBerla example: the central
     velocity difference per cell, in LU.
+  * With `Region { min <...>; max <...>; }` in the `Adaptive` block, only blocks that lie completely inside the
+    region are refined by the gradient. Blocks outside can still be coarsened, and the static refinement regions
+    still apply there. The `adaptive*.prm` files restrict the refinement to the middle row of root blocks in y and z.
+    Without `Region`, the whole domain may be refined.
   * Choose `lowerLimit < upperLimit / 2`. The measure roughly halves under refinement, so closer limits let blocks
     oscillate between levels. waLBerla only coarsens complete octets of sibling blocks.
 * **After a refresh that changed the forest,** the app rebuilds the following. The recursive time step and the
@@ -108,7 +114,8 @@ when the wake reaches the end of the domain.
   cells (also as a fraction of a uniform finest-level domain), and the cell updates per time step.
 * At every refresh: the distribution of the gradient measure.
 * At the end:
-  * the timing pools of the time loop and of the refreshes;
+  * the timing pools of the time loop and of the refreshes. The time loop lists every routine of the recursive time
+    step separately, per level (`addRefinementToTimeLoop`);
   * waLBerla's `PerformanceEvaluation`, which counts the cells of the *final* forest only;
   * the total and average number of cell updates per time step;
   * an "Adaptive forest" MLUPS value. It counts the cells of the actual forest in every time step, weighted by

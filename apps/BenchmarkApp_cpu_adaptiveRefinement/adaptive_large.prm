@@ -1,19 +1,21 @@
-// ADAPTIVE refinement case, LARGE version: 4 x 3 x 3 root blocks with 128 x 64 x 64 = 524,288 cells
-// per block, D = 48 cells on the finest level, same physical time as adaptive.prm. See also static_large.prm and
-// uniform_large.prm.
+// ADAPTIVE refinement case, LARGE version: 8 x 3 x 3 root blocks, blocks of 64^3 = 262,144 cells, D = 48 cells on
+// the finest level, 15000 time steps (the wake almost reaches the end of the domain), a refresh every 500 time
+// steps. See also static_large.prm and uniform_large.prm.
 //
 // Minimal refinement benchmark: one actuator line turbine (MEXICO rotor) in a fully periodic box with uniform initial
 // flow, one refinement level. Same case as BenchmarkApp_gpu_adaptiveRefinement/adaptive_large.prm.
-// Cells: 22.5 M at the start (8 of 43 blocks on the finest level), growing with the wake.
-// Memory: about 310 bytes per cell, i.e. 7.2 GB at the start (measured) and at most the 47 GB of uniform_large.prm.
+// Cells: 20.7 M at the start (8 of 79 blocks on the finest level), growing with the wake up to the 33.6 M of
+// static_large.prm (the Region below limits the forest to that of the static case).
+// Memory: about 345 bytes per cell, i.e. 7.2 GB at the start (measured) and at most the 11.5 GB of static_large.prm.
+// Use at most 71 MPI processes (the number of coarse blocks at the start).
 
 DomainSetup
 {
-    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 256 x 128 x 128 cells, i.e.
-    // 4 x 3 x 3 root blocks. In y and z this is the small case at 3.2 times the resolution (root block = 8/3 D); in x
-    // the domain is 21.3 D long instead of 17.1 D.
+    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 128 x 128 x 128 cells, i.e.
+    // 8 x 3 x 3 root blocks (as in the small case). In y and z this is the small case at 3.2 times the resolution
+    // (root block = 8/3 D); in x the domain is 21.3 D long instead of 17.1 D.
     domainSize    < 1024, 384, 384 >;
-    cellsPerBlock < 128, 64, 64 >;   // cells per block on every level (even numbers)
+    cellsPerBlock < 64, 64, 64 >;    // cells per block on every level (even numbers)
 
     Refinement {
         // Finest level. The turbine region always stays on this level, and the depth of the forest is fixed.
@@ -24,20 +26,22 @@ DomainSetup
         // gradient measure (central velocity difference per cell, LU) exceeds 'upperLimit' and coarsened where it is
         // below 'lowerLimit'. Choose lowerLimit < upperLimit / 2. Set refinementFrequency to 0 to disable.
         Adaptive {
-            // frequency x 3.2 (same physical time), limits / 3.2 (the velocity difference per cell scales with
-            // the cell size)
-            refinementFrequency 320;
+            // limits / 3.2 compared with the small case (the velocity difference per cell scales with the cell
+            // size)
+            refinementFrequency 500;
             lowerLimit          1.5625e-4;
             upperLimit          6.25e-4;
+            // Only blocks completely inside this region are refined by the gradient: the middle row of root
+            // blocks in y and z (the turbine and its wake), so the neighbouring rows always stay coarse.
+            Region { min <0, 128, 128>; max <1024, 256, 256>; }
         }
     }
 }
 
 Parameters
 {
-    timesteps          6401;   // same physical time as the 2001 steps of the small case; one flow-through of the
-                               // domain takes about 17700 time steps, the wake reaches x = 1024 after at least
-                               // 15100 time steps
+    timesteps          15000;  // the wake reaches the end of the domain (x = 1024) after at least 15100 time steps
+                               // at the free-stream velocity; one flow-through takes about 17700 time steps
     remainingTimeLoggerFrequency 10; // in seconds
 
     length_SI          4.5;
@@ -71,7 +75,7 @@ WindFarm{
 
     Turbine1
     {
-        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [0, 256] x [128, 256]^2;
+        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [128, 256]^3;
         // 3.2 D behind the inflow as in the small case
         basePoint             <153.6, 192, 192>;
         diameter_LU           48;
@@ -104,7 +108,7 @@ StabilityChecker
 Output
 {
     VTK {
-        writeFrequency  0;        // velocity field and domain decomposition, e.g. 320 (up to about 12 GB per output)
+        writeFrequency  0;        // velocity field and domain decomposition, e.g. 320 (up to about 2.7 GB per output)
         baseFolder      vtk_out;
     }
 }

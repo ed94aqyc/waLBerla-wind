@@ -1,20 +1,20 @@
-// STATIC refinement case, LARGE version: 4 x 3 x 3 root blocks with 128 x 64 x 64 = 524,288 cells
-// per block, D = 48 cells on the finest level, same physical time as static.prm. The middle row of root blocks is
-// on the finest level (32 + 32 blocks). No adaptive refinement.
+// STATIC refinement case, LARGE version: 8 x 3 x 3 root blocks, blocks of 64^3 = 262,144 cells, D = 48 cells on the
+// finest level, 100 time steps (performance measurement). The middle row of root blocks is on the finest level
+// (64 + 64 blocks). No adaptive refinement.
 //
 // Minimal refinement benchmark: one actuator line turbine (MEXICO rotor) in a fully periodic box with uniform initial
 // flow, one refinement level. Same case as BenchmarkApp_gpu_adaptiveRefinement/static_large.prm.
 // Cells: 33.6 M (16.8 M per level), 50.3 M cell updates per time step.
-// Memory: about 10.7 GB (measured: 2.6 GB per process with 4 processes).
-// About 10 hours on 4 cores of this machine (9 MLUPS).
+// Memory: about 11.5 GB (measured: 2.9 GB per process with 4 processes).
+// Use at most 64 MPI processes (the number of blocks per level).
 
 DomainSetup
 {
-    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 256 x 128 x 128 cells, i.e.
-    // 4 x 3 x 3 root blocks. In y and z this is the small case at 3.2 times the resolution (root block = 8/3 D); in x
-    // the domain is 21.3 D long instead of 17.1 D.
+    // in cells of the finest level. Root blocks have cellsPerBlock * 2^numLevels = 128 x 128 x 128 cells, i.e.
+    // 8 x 3 x 3 root blocks (as in the small case). In y and z this is the small case at 3.2 times the resolution
+    // (root block = 8/3 D); in x the domain is 21.3 D long instead of 17.1 D.
     domainSize    < 1024, 384, 384 >;
-    cellsPerBlock < 128, 64, 64 >;   // cells per block on every level (even numbers)
+    cellsPerBlock < 64, 64, 64 >;    // cells per block on every level (even numbers)
 
     Refinement {
         // Finest level. The turbine region always stays on this level, and the depth of the forest is fixed.
@@ -34,9 +34,8 @@ DomainSetup
 
 Parameters
 {
-    timesteps          6401;   // same physical time as the 2001 steps of the small case; one flow-through of the
-                               // domain takes about 17700 time steps, the wake reaches x = 1024 after at least
-                               // 15100 time steps
+    timesteps          100;    // performance measurement; the turbine wake needs at least 15100 time steps to
+                               // reach the end of the domain
     remainingTimeLoggerFrequency 10; // in seconds
 
     length_SI          4.5;
@@ -70,7 +69,7 @@ WindFarm{
 
     Turbine1
     {
-        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [0, 256] x [128, 256]^2;
+        // turbine AABB [129.6, 177.6] x [168, 216] x [170.2, 218.2] inside the root block [128, 256]^3;
         // 3.2 D behind the inflow as in the small case
         basePoint             <153.6, 192, 192>;
         diameter_LU           48;

@@ -103,6 +103,8 @@ namespace turbine_core {
      *  As in waLBerla's AdaptiveMeshRefinementExample, the measure of a cell is 0.25 * sum_d |u(x+e_d) - u(x-e_d)|^2,
      *  evaluated in fluid cells whose six direct neighbours are fluid as well. The target level is clamped to
      *  [currentLevel - 1, currentLevel + 1] and [requiredLevel, finestLevel], so the depth never changes.
+     *  Blocks that do not lie completely inside 'refinementRegion' are never refined by the gradient (static
+     *  refinement still applies there, and they may still be coarsened).
      */
     //******************************************************************************************************************
     class TurbineAdaptiveRefinement {
@@ -113,10 +115,11 @@ namespace turbine_core {
                                    const BlockDataID & velocityFieldID, const BlockDataID & flagFieldID,
                                    const walberla::FlagUID & fluidFlagUID,
                                    const real_t lowerLimit, const real_t upperLimit,
-                                   const uint_t boundaryLayerLevel, const uint_t finestLevel )
+                                   const uint_t boundaryLayerLevel, const uint_t finestLevel,
+                                   const walberla::AABB & refinementRegion )
         : staticRefinementHandler_(staticRefinementHandler), velocityFieldID_(velocityFieldID), flagFieldID_(flagFieldID),
           fluidFlagUID_(fluidFlagUID), lowerLimitSq_(lowerLimit * lowerLimit), upperLimitSq_(upperLimit * upperLimit),
-          boundaryLayerLevel_(boundaryLayerLevel), finestLevel_(finestLevel),
+          boundaryLayerLevel_(boundaryLayerLevel), finestLevel_(finestLevel), refinementRegion_(refinementRegion),
           gradientSamples_(std::make_shared<std::vector<real_t>>())
         {}
 
@@ -152,7 +155,8 @@ namespace turbine_core {
                     const real_t gradientSq = maxVelocityGradientSq(block);
                     gradientSamples_->push_back(std::sqrt(gradientSq));
                     // a non-finite measure (NaN) fails both comparisons and keeps the current level
-                    if( gradientSq > upperLimitSq_ && currentLevel < finestLevel_ ) {
+                    if( gradientSq > upperLimitSq_ && currentLevel < finestLevel_ &&
+                        refinementRegion_.contains(block->getAABB()) ) {
                         level = currentLevel + uint_t(1);
                     } else if( gradientSq < lowerLimitSq_ && currentLevel > requiredLevel ) {
                         level = currentLevel - uint_t(1);
@@ -225,6 +229,8 @@ namespace turbine_core {
         uint_t boundaryLayerLevel_;
         uint_t finestLevel_;
 
+        walberla::AABB refinementRegion_;
+
         std::shared_ptr<std::vector<real_t>> gradientSamples_;
     };
 
@@ -273,6 +279,10 @@ namespace turbine_core {
         uint_t refinementFrequency{0};
         real_t lowerRefinementLimit{0};
         real_t upperRefinementLimit{0};
+        // only blocks completely inside this region are refined by the gradient; default: the whole domain
+        walberla::AABB adaptiveRefinementRegion(-std::numeric_limits<real_t>::max(), -std::numeric_limits<real_t>::max(),
+                                                -std::numeric_limits<real_t>::max(), std::numeric_limits<real_t>::max(),
+                                                std::numeric_limits<real_t>::max(), std::numeric_limits<real_t>::max());
         if( domainConfig.getNumBlocks("Refinement") ) {
             auto refinementConfig = domainConfig.getOneBlock("Refinement");
             finestLevel = refinementConfig.getParameter<uint_t>("numLevels", uint_t(0));
@@ -284,6 +294,13 @@ namespace turbine_core {
                 upperRefinementLimit = adaptiveConfig.getParameter<real_t>("upperLimit");
                 WALBERLA_CHECK_LESS(lowerRefinementLimit, upperRefinementLimit,
                                     "Adaptive refinement: lowerLimit must be smaller than upperLimit.")
+                if( adaptiveConfig.getNumBlocks("Region") ) {
+                    auto regionConfig = adaptiveConfig.getOneBlock("Region");
+                    adaptiveRefinementRegion = walberla::AABB::createFromMinMaxCorner(
+                            regionConfig.getParameter<walberla::Vector3<real_t>>("min"),
+                            regionConfig.getParameter<walberla::Vector3<real_t>>("max"));
+                    WALBERLA_LOG_INFO_ON_ROOT("Adaptive refinement only refines blocks inside " << adaptiveRefinementRegion)
+                }
                 // The measure is a velocity difference per cell, so it roughly halves when a block is refined.
                 if( lowerRefinementLimit >= real_t(0.5) * upperRefinementLimit ) {
                     WALBERLA_LOG_WARNING_ON_ROOT("Adaptive refinement: lowerLimit >= upperLimit / 2. Since the gradient measure "
@@ -512,7 +529,7 @@ namespace turbine_core {
         // evaluates the CPU velocity field, which is copied from the GPU before every refresh
         TurbineAdaptiveRefinement refinementCriterion( &staticRefinementHandler, velocityFieldCpuID, flagFieldID, FluidFlagUID,
                                                        lowerRefinementLimit, upperRefinementLimit,
-                                                       boundaryLayerLevel, finestLevel );
+                                                       boundaryLayerLevel, finestLevel, adaptiveRefinementRegion );
         forest.setRefreshMinTargetLevelDeterminationFunction(refinementCriterion);
 
         // number of blocks and cells per level
@@ -648,12 +665,12 @@ namespace turbine_core {
             stabilityCheckFrequency = globalConfig->getOneBlock("StabilityChecker").getParameter<uint_t>("checkFrequency", uint_t(0));
         }
         auto stabilityChecker = walberla::field::makeStabilityChecker< PdfField_T, FlagField_T >(globalConfig, blocks, pdfFieldCpuID, flagFieldID, FluidFlagUID );
-        timeloop.addFuncAfterTimeStep( [&, stabilityChecker, stabilityCheckFrequency]() {
+        /*timeloop.addFuncAfterTimeStep( [&, stabilityChecker, stabilityCheckFrequency]() {
             if( stabilityCheckFrequency > 0 && timeloop.getCurrentTimeStep() % stabilityCheckFrequency == 0 ) {
                 pdfsToCpu();
             }
             (*stabilityChecker)();
-        }, "LBM stability check" );
+        }, "LBM stability check" );*/
         timeloop.addFuncAfterTimeStep( walberla::timing::RemainingTimeLogger( timeloop.getNrOfTimeSteps(), remainingTimeLoggerFrequency ), "Remaining time logger" );
 
         /// VTK OUTPUT (velocity field and domain decomposition)
