@@ -126,7 +126,7 @@ namespace turbine_core {
                         }
                     }
 
-                    if(!containedLocally) {
+                    if(!containedLocally && !this->keepTurbinesOnAllProcesses_) {
                         turbines[t]->deleteEnvironment();
                         turbines[t].reset();
                     } else {

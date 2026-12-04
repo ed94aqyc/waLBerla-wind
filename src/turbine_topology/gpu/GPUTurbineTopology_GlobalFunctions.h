@@ -249,6 +249,24 @@ namespace turbine_core {
 
             template< typename T>
             LAUNCH_BOUNDS(1)
+            GLOBAL_PREFIX void getNStatePointsOnGPU(T ** base, uint_t * nStatePoints) {
+                (*base)->do_getNStatePoints(nStatePoints);
+            }
+
+            template< typename T>
+            LAUNCH_BOUNDS(1)
+            GLOBAL_PREFIX void getPointStateOnGPU(T ** base, const math::AABB * localAABBs, const uint_t nLocalAABBs, real_t * state) {
+                (*base)->do_getPointState(localAABBs, nLocalAABBs, state);
+            }
+
+            template< typename T>
+            LAUNCH_BOUNDS(1)
+            GLOBAL_PREFIX void setPointStateOnGPU(T ** base, const real_t * state) {
+                (*base)->do_setPointState(state);
+            }
+
+            template< typename T>
+            LAUNCH_BOUNDS(1)
             GLOBAL_PREFIX void getAABBInformationOnGPU(T ** base, real_t * info) {
                 (*base)->do_getAABBInformation(info);
             }

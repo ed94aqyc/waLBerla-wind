@@ -30,6 +30,8 @@
 #include <vector>
 
 #include <blockforest/Initialization.h>
+#include <blockforest/loadbalancing/DynamicCurve.h>
+#include <blockforest/loadbalancing/NoPhantomData.h>
 #include <core/all.h>
 #include <core/Environment.h>
 #include <core/mpi/all.h>
@@ -247,6 +249,7 @@ namespace turbine_core {
         uint_t finestLevel{0};
         uint_t boundaryLayerLevel{0};
         uint_t refinementFrequency{0};
+        bool loadBalancing{false};
         real_t lowerRefinementLimit{0};
         real_t upperRefinementLimit{0};
         // only blocks completely inside this region are refined by the gradient; default: the whole domain
@@ -262,6 +265,8 @@ namespace turbine_core {
                 refinementFrequency = adaptiveConfig.getParameter<uint_t>("refinementFrequency", uint_t(100));
                 lowerRefinementLimit = adaptiveConfig.getParameter<real_t>("lowerLimit");
                 upperRefinementLimit = adaptiveConfig.getParameter<real_t>("upperLimit");
+                // redistribute the blocks evenly over the processes in every refresh that changes the forest
+                loadBalancing = adaptiveConfig.getParameter<bool>("loadBalancing", true);
                 WALBERLA_CHECK_LESS(lowerRefinementLimit, upperRefinementLimit,
                                     "Adaptive refinement: lowerLimit must be smaller than upperLimit.")
                 if( adaptiveConfig.getNumBlocks("Region") ) {
@@ -324,6 +329,11 @@ namespace turbine_core {
                              "The initial block forest must contain blocks on the finest level (numLevels).")
 
         farm.setBlockForest(blocks);
+        // With load balancing, blocks with the turbine can move to any process, so every process keeps the turbine.
+        const bool rebalance = refinementFrequency > 0 && loadBalancing;
+        if( rebalance ) {
+            farm.keepTurbinesOnAllProcesses(true);
+        }
         farm.initialiseForceAndControlModel();
 
         /// FIELDS
@@ -461,6 +471,7 @@ namespace turbine_core {
         }, "Spread forces");
         recursiveTimestep.addPostCollisionFunction([&](uint_t) { farm.callback(Component::Function::RESET_COMMUNICATION_DATA); }, "Reset communication data");
 
+
         /// ADAPTIVE MESH REFINEMENT
 
         auto & forest = blocks->getBlockForest();
@@ -471,7 +482,14 @@ namespace turbine_core {
         forest.checkForEarlyOutInRefresh(true);
         forest.checkForLateOutInRefresh(true);
         forest.allowRefreshChangingDepth(false);  // force scaling is relative to the finest level
-        forest.alwaysRebalanceInRefresh(false);   // turbines only exist on the processes that owned turbine blocks at start-up
+        forest.alwaysRebalanceInRefresh(false);   // balance only in refreshes that change the block levels
+        if( rebalance ) {
+            // Distribute the blocks of each level evenly over the processes (Hilbert curve). Every process keeps the
+            // turbine (see above), and the data of migrated blocks is sent along in the refresh.
+            forest.setRefreshPhantomBlockMigrationPreparationFunction(
+                    walberla::blockforest::DynamicCurveBalance< walberla::blockforest::NoPhantomData >(true, true, true));
+        }
+        WALBERLA_LOG_INFO_ON_ROOT("Load balancing in refreshes: " << (rebalance ? "on" : "off"))
 
         TurbineAdaptiveRefinement refinementCriterion( &staticRefinementHandler, velocityFieldID, flagFieldID, FluidFlagUID,
                                                        lowerRefinementLimit, upperRefinementLimit,
@@ -513,6 +531,24 @@ namespace turbine_core {
                                       << 100.0 * double(numCells) / double(uniformFinestCells) << " % of the "
                                       << uniformFinestCells << " cells of a uniform finest-level domain)"
                                       << " | cell updates per time step: " << numCellUpdates)
+
+            // load per process in block updates per time step (a block on level L is updated 2^L times)
+            uint_t localBlocks{0};
+            uint_t localLoad{0};
+            for( uint_t level = 0; level <= finestLevel; ++level ) {
+                localBlocks += forest.getNumberOfBlocks(level);
+                localLoad += forest.getNumberOfBlocks(level) * (uint_t(1) << level);
+            }
+            const uint_t maxLoad = walberla::mpi::allReduce(localLoad, walberla::mpi::MAX);
+            const uint_t minLoad = walberla::mpi::allReduce(localLoad, walberla::mpi::MIN);
+            const uint_t maxBlocks = walberla::mpi::allReduce(localBlocks, walberla::mpi::MAX);
+            const uint_t minBlocks = walberla::mpi::allReduce(localBlocks, walberla::mpi::MIN);
+            const double averageLoad = double(numCellUpdates / cellsPerBlock) / double(walberla::mpi::MPIManager::instance()->numProcesses());
+            WALBERLA_LOG_INFO_ON_ROOT("Load per process at time step " << timeloop.getCurrentTimeStep()
+                                      << " (block updates per time step): min " << minLoad << ", max " << maxLoad
+                                      << ", average " << std::setprecision(3) << averageLoad
+                                      << " (max / average = " << double(maxLoad) / averageLoad << ")"
+                                      << " | blocks per process: min " << minBlocks << ", max " << maxBlocks)
         };
 
         auto logGradientStatistics = [&]() {
@@ -537,6 +573,12 @@ namespace turbine_core {
 
             const uint_t stampBefore = forest.getModificationStamp();
 
+            // The actuator line smooths the wind velocity of every point over time. When turbine blocks move to other
+            // processes, their new owners must continue with the current values.
+            if( rebalance ) {
+                farm.synchronisePointState();
+            }
+
             refinementCriterion.clearGradientSamples();
             refinementTiming["refresh"].start();
             forest.refresh();
@@ -549,6 +591,9 @@ namespace turbine_core {
             ++numRefreshes;
 
             refinementTiming["re-initialisation"].start();
+            // The pull sweep caches a temporary PDF field per block pointer. Free them all, otherwise the fields of
+            // deleted and migrated blocks leak; they are re-allocated in the next sweep.
+            sweepCollection.clearTemporaryFieldCache();
             for( auto & block : *blocks ) {
                 pdfPackInfo->recalculateNonuniformCommData(&block);
             }

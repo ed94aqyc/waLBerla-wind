@@ -224,6 +224,47 @@ namespace turbine_core {
                     WALBERLA_GPU_CHECK(gpuDeviceSynchronize())
                 }
 
+                //! See CPUTurbineTopology::synchronisePointState.
+                HOST_PREFIX void synchronisePointState( const domain::TurbineDomain & domain ) {
+
+                    WALBERLA_GPU_CHECK(gpuDeviceSynchronize())
+
+                    uint_t * d_nStatePoints{};
+                    gpuMalloc((void**)&d_nStatePoints, sizeof(uint_t));
+                    getNStatePointsOnGPU<<<1,1>>>(d_this, d_nStatePoints);
+                    TURBINE_GPU_CHECK()
+                    uint_t h_nStatePoints{};
+                    gpuMemcpy(&h_nStatePoints, d_nStatePoints, sizeof(uint_t), gpuMemcpyDeviceToHost);
+                    gpuFree(d_nStatePoints);
+                    TURBINE_GPU_CHECK()
+
+                    const auto & localAABBs = domain.localAABBs();
+                    math::AABB * d_localAABBs{};
+                    if( !localAABBs.empty() ) {
+                        gpuMalloc((void**)&d_localAABBs, localAABBs.size() * sizeof(math::AABB));
+                        gpuMemcpy(d_localAABBs, localAABBs.data(), localAABBs.size() * sizeof(math::AABB), gpuMemcpyHostToDevice);
+                    }
+
+                    std::vector<real_t> state(4 * h_nStatePoints, real_t(0));
+                    real_t * d_state{};
+                    gpuMalloc((void**)&d_state, std::max(state.size(), size_t(1)) * sizeof(real_t));
+                    TURBINE_GPU_CHECK()
+
+                    getPointStateOnGPU<<<1,1>>>(d_this, d_localAABBs, uint_t(localAABBs.size()), d_state);
+                    TURBINE_GPU_CHECK()
+                    gpuMemcpy(state.data(), d_state, state.size() * sizeof(real_t), gpuMemcpyDeviceToHost);
+
+                    walberla::mpi::allReduceInplace(state, walberla::mpi::SUM);
+
+                    gpuMemcpy(d_state, state.data(), state.size() * sizeof(real_t), gpuMemcpyHostToDevice);
+                    setPointStateOnGPU<<<1,1>>>(d_this, d_state);
+                    TURBINE_GPU_CHECK()
+                    WALBERLA_GPU_CHECK(gpuDeviceSynchronize())
+
+                    gpuFree(d_state);
+                    if( d_localAABBs ) gpuFree(d_localAABBs);
+                }
+
                 HOST_PREFIX void syncNextNeighbour(
                         const domain::TurbineDomain & domain,
                         const mpi::SynchronisationMode mode,

@@ -29,6 +29,7 @@ DomainSetup
             // Only blocks completely inside this region are refined by the gradient: the middle row of root
             // blocks in y and z (the turbine and its wake), so the neighbouring rows always stay coarse.
             Region { min <0, 40, 40>; max <256, 80, 80>; }
+            loadBalancing       true;   // distribute the blocks evenly over the processes in every refresh that changes the forest
         }
     }
 }

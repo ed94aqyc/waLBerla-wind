@@ -410,6 +410,57 @@ namespace turbine_core {
 
                 }
 
+                //! Number of force model points with state (see ForceModel::nStatePoints).
+                HOST_DEVICE_PREFIX void do_getNStatePoints( uint_t * nStatePoints ) const {
+                    *nStatePoints = 0;
+                    for( int c = 0; c < treeLength_; ++c ) {
+                        if( treeList_[c]->component == nullptr ) continue;
+                        auto * forceModel = treeList_[c]->component->forceModel();
+                        if( forceModel ) *nStatePoints += forceModel->nStatePoints();
+                    }
+                }
+
+                //! Writes (u_x, u_y, u_z, 1) of the smoothed wind velocity for every state point that lies in one of the
+                //! local AABBs, and zeros for all others.
+                HOST_DEVICE_PREFIX void do_getPointState( const math::AABB * localAABBs, const uint_t nLocalAABBs, real_t * state ) const {
+                    uint_t idx{0};
+                    for( int c = 0; c < treeLength_; ++c ) {
+                        if( treeList_[c]->component == nullptr ) continue;
+                        auto * forceModel = treeList_[c]->component->forceModel();
+                        if( !forceModel ) continue;
+                        const auto * data = forceModel->points();
+                        const auto * points = treeList_[c]->component->discretisation()->points();
+                        for( uint_t p = 0; p < forceModel->nStatePoints(); ++p, ++idx ) {
+                            bool owned{false};
+                            for( uint_t a = 0; a < nLocalAABBs; ++a ) {
+                                if( localAABBs[a].contains(points[p].position) ) { owned = true; break; }
+                            }
+                            for( uint_t d = 0; d < 3; ++d ) {
+                                state[4 * idx + d] = owned ? data[p].windVelocityGlobal[d] : real_t(0);
+                            }
+                            state[4 * idx + 3] = owned ? real_t(1) : real_t(0);
+                        }
+                    }
+                }
+
+                //! Sets the smoothed wind velocity of every state point that some process owns (same order as above).
+                HOST_DEVICE_PREFIX void do_setPointState( const real_t * state ) {
+                    uint_t idx{0};
+                    for( int c = 0; c < treeLength_; ++c ) {
+                        if( treeList_[c]->component == nullptr ) continue;
+                        auto * forceModel = treeList_[c]->component->forceModel();
+                        if( !forceModel ) continue;
+                        auto * data = forceModel->points();
+                        for( uint_t p = 0; p < forceModel->nStatePoints(); ++p, ++idx ) {
+                            const real_t owners = state[4 * idx + 3];
+                            if( owners > real_t(0) ) {
+                                data[p].windVelocityGlobal = Vector3<real_t>(state[4 * idx] / owners, state[4 * idx + 1] / owners,
+                                                                             state[4 * idx + 2] / owners);
+                            }
+                        }
+                    }
+                }
+
                 template<typename Type_T>
                 HOST_DEVICE_PREFIX void do_packTurbineData(Type_T * buffer,
                                                            int const * const sendPoints,

@@ -61,6 +61,10 @@ namespace turbine_core {
                 return 0;
             }
 
+            //! Number of points whose data is carried over between time steps: the time-smoothed wind velocity
+            //! (ActuatorData::windVelocityGlobal) of points()[i], which belongs to discretisation point i.
+            HOST_DEVICE_PREFIX virtual uint_t nStatePoints() const { return 0; }
+
             HOST_DEVICE_PREFIX virtual bool * remotePoint() {
                 printf("Base class ForceModel is not implemented.\n");
                 return 0;

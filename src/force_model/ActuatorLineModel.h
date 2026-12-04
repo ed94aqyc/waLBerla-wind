@@ -130,6 +130,10 @@ namespace turbine_core {
                 return points_;
             }
 
+            HOST_DEVICE_PREFIX uint_t nStatePoints() const override {
+                return nPoints_;
+            }
+
             HOST_DEVICE_PREFIX bool * remotePoint() override {
                 return remotePoint_;
             }

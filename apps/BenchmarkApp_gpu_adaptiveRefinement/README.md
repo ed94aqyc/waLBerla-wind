@@ -36,11 +36,11 @@ the small cases) with blocks of 64^3 cells (root blocks of 128^3 cells). The sta
 steps for performance measurements. The adaptive case runs 15000 time steps with a refresh every 500 time steps, so
 that the wake develops through almost the whole domain.
 
-| Case | Blocks (L0 + L1) | Cells | Cell updates per time step | GPU memory | Pinned host memory | Max. MPI processes |
-|---|---|---|---|---|---|---|
-| `uniform_large.prm` | 0 + 576 | 151.0 M | 302.0 M | about 95 GB | about 25 GB | 576 |
-| `static_large.prm` | 64 + 64 | 33.6 M | 50.3 M | about 21 GB | about 5.5 GB | 64 |
-| `adaptive_large.prm` | 71 + 8 at the start, at most 64 + 64 | 20.7 M at the start, at most 33.6 M | 22.8 M at the start, at most 50.3 M | about 13 GB at the start, at most 21 GB | about 3.4 GB at the start, at most 5.5 GB | 71 |
+| Case | Blocks (L0 + L1) | Cells | Cell updates per time step | GPU memory | GPU memory, unpitched (estimate) | Pinned host memory | Max. MPI processes |
+|---|---|---|---|---|---|---|---|
+| `uniform_large.prm` | 0 + 576 | 151.0 M | 302.0 M | about 95 GB | about 52 GB | about 25 GB | 576 |
+| `static_large.prm` | 64 + 64 | 33.6 M | 50.3 M | about 21 GB | about 11.5 GB | about 5.5 GB | 64 |
+| `adaptive_large.prm` | 71 + 8 at the start, at most 64 + 64 | 20.7 M at the start, at most 33.6 M | 22.8 M at the start, at most 50.3 M | about 13 GB at the start, at most 21 GB | about 7 GB at the start, at most 11.5 GB | about 3.4 GB at the start, at most 5.5 GB | 71 |
 
 * **Geometry.**
   * `domainSize <1024,384,384>`, D = 48 cells (`diameter_LU` and `length_LU`), `basePoint <153.6,192,192>`.
@@ -62,6 +62,9 @@ that the wake develops through almost the whole domain.
     the CUDA context. In addition, 43 MB per block of pinned host memory for the CPU mirrors.
   * A field row of 64 + 4 ghost cells (68 floats) is padded to 128 floats: the pitch of waLBerla's GPU fields is a
     multiple of 256 bytes. That is 88 % more GPU memory than unpadded. 60 cells in x would avoid the padding.
+  * Without padding (`usePitchedMem = false` in `addGPUFieldToStorage` and `addGPUPdfFieldToStorage`), a block would
+    need about 90 MB, as in the CPU app (estimate, not measured): 61 floats per cell (two PDF fields for pull
+    streaming, velocity, density, force) on 68^3 cells are 77 MB, plus communication buffers and the turbine.
   * The uniform case does not fit on an 80 GB GPU. Use two GPUs with one MPI process each.
 * **Processes.** Every process needs a block at the start. The blocks of each level are distributed separately, so at
   most as many processes as the largest number of blocks on one level can be used (last column).
@@ -84,13 +87,16 @@ that the wake develops through almost the whole domain.
     migrated;
   * as input of the refinement criterion and of the VTK output;
   * by the stability checker.
-* **Refresh.** Before every refresh, PDFs, density and velocity are copied to the CPU. After a refresh that changed
-  the forest, they are copied back, and the app rebuilds the following:
+* **Refresh.** Before every refresh, PDFs, density, velocity and force are copied to the CPU. After a refresh that
+  changed the forest, they are copied back, and the app rebuilds the following:
   * the GPU communication data (`recalculateNonuniformGPUCommData`)
   * the flag field and the boundary index vectors
   * the process-local turbine domain (`farm.setBlockForest`) and the turbines' cached GPU communication setup
     (`farm.resetTurbineCommunication`)
   * the per-level resources of the recursive time step (`update()`)
+  * the temporary PDF fields of the pull sweep (`clearTemporaryFieldCache()`)
+* **Load balancing** works as in the CPU app (see the CPU README). The temporary PDF field of a new block starts as a
+  copy of its PDF field (device-to-device copy).
 * **Pull instead of AA streaming.** For in-place patterns on GPUs, `lbm_generated` generates "block-wise" kernels.
   * They cache device pointers of all blocks at set-up: `NonuniformGeneratedGPUPdfPackInfo` for the local
     equal-level communication and, after `initialiseBlockPointer()`, the sweep collection.
@@ -125,8 +131,10 @@ The following was measured with the previous default case (256 x 64 x 64, turbin
   * Use larger blocks for GPU performance measurements.
 * **Refreshes.** A refresh step (copy to the CPU plus `refresh()`) costs about 50 ms in the default case. That is
   1 s in total, or 0.6 % of the run.
-* **Memory.** The pull sweep caches one temporary PDF field per block pointer. Those of deleted blocks are not freed,
-  which is a small leak per refresh.
+* **Load balancing** (small case, 4 processes sharing the GTX 980 Ti, 1001 steps): the busiest process has the
+  average load instead of twice the average, and the run is 25 % faster (3.67 instead of 2.93 MLUPS). The velocity
+  after 1000 steps differs from a run without load balancing by 1.4e-4 of the maximum wake deficit, the same as
+  between two identical runs (1.1e-4).
 
 ## Requirements
 

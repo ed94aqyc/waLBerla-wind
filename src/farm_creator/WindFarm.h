@@ -56,6 +56,12 @@ namespace turbine_core {
                 creator_->createGeometry(turbines_);
             }
 
+            //! See TurbineCreator::keepTurbinesOnAllProcesses. Must be called before initialiseForceAndControlModel().
+            HOST_PREFIX void keepTurbinesOnAllProcesses( const bool keep ) {
+                WALBERLA_CHECK(creator_ != nullptr, "keepTurbinesOnAllProcesses() must be called before initialiseForceAndControlModel().")
+                creator_->keepTurbinesOnAllProcesses(keep);
+            }
+
             HOST_PREFIX void initialiseForceAndControlModel() {
                 creator_->initialiseForceAndControlModel(turbines_, turbineAABBs_, domain_, isControlled_,
                                                          nPointsComponents_, nComponents_, nPointsComponentsForSpread_);
@@ -211,6 +217,17 @@ namespace turbine_core {
                         turbines_[i]->template evaluateDensityAndVelocity<DensityField_T, VelocityField_T, Interpolator>
                                 (block, forest_, densityFieldID_, velocityFieldID_, nPointsComponents_[i],
                                  nComponents_[i]);
+                }
+            }
+
+            //! Makes the data that the force models carry over between time steps (time-smoothed wind velocity of the
+            //! points) consistent on all processes. Call it before a blockforest refresh that can move turbine blocks to
+            //! other processes (load balancing). Collective; needs the turbines on all processes
+            //! (keepTurbinesOnAllProcesses).
+            HOST_PREFIX void synchronisePointState() {
+                for( auto & turbine : turbines_ ) {
+                    WALBERLA_CHECK(turbine != nullptr, "synchronisePointState() needs the turbines on all processes (keepTurbinesOnAllProcesses).")
+                    turbine->synchronisePointState(*domain_);
                 }
             }
 

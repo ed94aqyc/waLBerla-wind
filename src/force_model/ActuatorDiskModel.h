@@ -54,6 +54,11 @@ namespace turbine_core {
                 return point_;
             }
 
+            // the smoothed wind velocity is evaluated at discretisation point 0
+            HOST_DEVICE_PREFIX uint_t nStatePoints() const override {
+                return 1;
+            }
+
             HOST_DEVICE_PREFIX bool * remotePoint() override {
                 return nullptr;
             }

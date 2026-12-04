@@ -213,6 +213,47 @@ namespace turbine_core {
                     }
                 }
 
+                //! Appends (u_x, u_y, u_z, 1) of the smoothed wind velocity for every state point that lies in one of the
+                //! local AABBs, and zeros for all others (depth-first over the tree).
+                HOST_PREFIX void do_getPointState( const std::vector<math::AABB> & localAABBs, std::vector<real_t> & state ) const {
+                    if( component && component->forceModel() ) {
+                        auto * forceModel = component->forceModel();
+                        const auto * data = forceModel->points();
+                        const auto * points = component->discretisation()->points();
+                        for( uint_t p = 0; p < forceModel->nStatePoints(); ++p ) {
+                            bool owned{false};
+                            for( const auto & aabb : localAABBs ) {
+                                if( aabb.contains(points[p].position) ) { owned = true; break; }
+                            }
+                            for( uint_t d = 0; d < 3; ++d ) {
+                                state.push_back(owned ? data[p].windVelocityGlobal[d] : real_t(0));
+                            }
+                            state.push_back(owned ? real_t(1) : real_t(0));
+                        }
+                    }
+                    for( const auto & child : children_ ) {
+                        child.do_getPointState(localAABBs, state);
+                    }
+                }
+
+                //! Sets the smoothed wind velocity of every state point that some process owns (same order as above).
+                HOST_PREFIX void do_setPointState( const std::vector<real_t> & state, uint_t & idx ) {
+                    if( component && component->forceModel() ) {
+                        auto * forceModel = component->forceModel();
+                        auto * data = forceModel->points();
+                        for( uint_t p = 0; p < forceModel->nStatePoints(); ++p, ++idx ) {
+                            const real_t owners = state[4 * idx + 3];
+                            if( owners > real_t(0) ) {
+                                data[p].windVelocityGlobal = Vector3<real_t>(state[4 * idx] / owners, state[4 * idx + 1] / owners,
+                                                                             state[4 * idx + 2] / owners);
+                            }
+                        }
+                    }
+                    for( auto & child : children_ ) {
+                        child.do_setPointState(state, idx);
+                    }
+                }
+
                 HOST_PREFIX void do_setupCommunication(walberla::mpi::MPISize & receiverMPISize, walberla::mpi::MPISize & senderMPISize,
                                                        const uint_t process,
                                                        std::vector<std::vector<uint_t>> & sendPoints,

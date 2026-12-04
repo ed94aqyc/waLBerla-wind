@@ -72,8 +72,8 @@ when the wake reaches the end of the domain.
   the uniform case about 25 minutes, and the adaptive case several hours (4–9 h, depending on how fast the forest
   grows).
 * Every process needs a block at the start. The blocks of each level are distributed separately, so at most as many
-  processes as the largest number of blocks on one level can be used (last column). The forest is not rebalanced
-  after a refresh, so new fine blocks stay on the process of their parent.
+  processes as the largest number of blocks on one level can be used (last column). After that, every refresh that
+  changes the forest rebalances the blocks (see below).
 
 ## How it works
 
@@ -92,11 +92,24 @@ when the wake reaches the end of the domain.
     Without `Region`, the whole domain may be refined.
   * Choose `lowerLimit < upperLimit / 2`. The measure roughly halves under refinement, so closer limits let blocks
     oscillate between levels. waLBerla only coarsens complete octets of sibling blocks.
+* **Load balancing** (`loadBalancing` in the `Adaptive` block, default `true`). Every refresh that changes the forest
+  distributes the blocks of each level evenly over the processes (`DynamicCurveBalance`, Hilbert curve, level by
+  level), and the block data moves along. Without it, new fine blocks stay on the process of their parent: in the
+  small case on 4 processes, the busiest process then has twice the average load after 900 steps, and the run is
+  about 30 % slower. For load balancing, the app
+  * keeps every turbine on every process (`farm.keepTurbinesOnAllProcesses`), since turbine blocks can move anywhere.
+    Processes without turbine blocks update the turbine geometry but don't take part in the turbine communication;
+  * synchronises the time-smoothed wind velocity of the actuator line points before every refresh
+    (`farm.synchronisePointState`), so that the new owner of a point continues the smoothing with the current
+    value;
+  * logs the load per process (block updates per time step: minimum, maximum, average) after every refresh.
 * **After a refresh that changed the forest,** the app rebuilds the following. The recursive time step and the
   communication scheme adapt automatically.
   * the non-uniform PDF communication data (`recalculateNonuniformCommData`)
   * the flag field and the boundary index vectors
   * the process-local turbine domain (`farm.setBlockForest`)
+  * the temporary PDF fields of the pull sweep (`clearTemporaryFieldCache()`): they are cached per block, and new
+    blocks get a copy of their PDF field
 
 ## Output
 
@@ -124,8 +137,11 @@ when the wake reaches the end of the domain.
 ## Limitations
 
 * **Fixed depth** (`allowRefreshChangingDepth(false)`). Force scaling is relative to the finest level.
-* **No load balancing** (`alwaysRebalanceInRefresh(false)`). `ConfigTurbineCreator` only keeps turbines on processes
-  that owned turbine blocks at start-up.
+* **Load balancing only in refreshes that change the forest** (`alwaysRebalanceInRefresh(false)`).
+* **Small deviation with load balancing.** Compared with a run without load balancing, the velocity after 1000 steps
+  of the small case differs by up to 5e-4 of the maximum wake deficit on 4 processes, about 2.5 times the
+  difference between two identical runs (2e-4). On 12 processes, and on the GPU, the difference is at the level of
+  identical runs. The cause is not known.
 * **Unsupported boundaries.** Wall-function bounce and log-law inflow are not supported, because their atmospheric
   boundary layer parameters were removed. Shifted periodicity is not supported either. No-slip, free-slip, uniform
   inflow and outflow work.
@@ -137,3 +153,6 @@ when the wake reaches the end of the domain.
 * A waLBerla with AMR support in `lbm_generated`, which means upstream commits `ed7f10eb6` and `fecd72661` (waLBerla
   3.7 / master has both). `apps/CMakeLists.txt` skips the app otherwise.
 * pystencils/lbmpy 1.4.x for the legacy code generation.
+* The sweep collection must provide `clearTemporaryFieldCache()` and initialise its temporary fields as copies
+  (waLBerla `python/pystencils_walberla/jinja_filters.py` and `python/lbmpy_walberla/templates/LBMSweepCollection.tmpl.h`
+  on branch `suffa/amr_gpu`, commit `fe3f64a1e`).

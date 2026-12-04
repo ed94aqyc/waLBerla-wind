@@ -116,6 +116,19 @@ namespace turbine_core {
                     static_cast<T&>(*this).do_getControlNeeds(needsMeanVelocity, needsTorque, needsWindVane);
                 }
 
+                //! Makes the data that the force models carry over between time steps (the time-smoothed wind velocity of
+                //! every point) consistent on all processes: every process takes the values of the process whose local
+                //! turbine blocks contain the point. Needed before blocks move to other processes (load balancing), since
+                //! the new owner of a point continues the smoothing. Collective: all processes must call it for the same
+                //! turbines, so the turbines must exist on all processes.
+                HOST_PREFIX void synchronisePointState( const domain::TurbineDomain & domain ) {
+                    std::vector<real_t> state;
+                    static_cast<T&>(*this).do_getPointState(domain.localAABBs(), state);
+                    walberla::mpi::allReduceInplace(state, walberla::mpi::SUM);
+                    uint_t idx{0};
+                    static_cast<T&>(*this).do_setPointState(state, idx);
+                }
+
                 HOST_PREFIX void syncNextNeighbour( const domain::TurbineDomain & domain, const mpi::SynchronisationMode mode,
                                                     const uint_t impactWidth, const uint_t turbineID, const bool ) {
                     // communication not needed for one MPI process

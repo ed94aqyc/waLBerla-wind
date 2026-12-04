@@ -37,6 +37,16 @@ namespace turbine_core {
 
             HOST_PREFIX ~TurbineCreator() {}
 
+            //! Keep every turbine on every process, instead of only on the processes whose blocks intersect the
+            //! turbine at start-up. Needed if blocks can migrate between processes later (load balancing in a
+            //! blockforest refresh). Processes without turbine blocks then update the turbine geometry redundantly
+            //! but do not take part in the turbine communication.
+            HOST_PREFIX void keepTurbinesOnAllProcesses( const bool keep ) { keepTurbinesOnAllProcesses_ = keep; }
+
+        protected:
+
+            bool keepTurbinesOnAllProcesses_{false};
+
         private:
 
             HOST_PREFIX virtual void doCreateGeometry( std::vector<std::shared_ptr<Topology_T>> & turbines)  const = 0;
