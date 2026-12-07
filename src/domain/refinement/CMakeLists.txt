@@ -21,6 +21,7 @@ target_sources( domain-refinement
 
         LevelDeterminationFunctors.h
         RefinementType.h
+        LevelCoupledCurveBalance.h
         StaticRefinementHandler.h
         TurbineRefinementHandler.h
         TurbineSelectorResetter.h

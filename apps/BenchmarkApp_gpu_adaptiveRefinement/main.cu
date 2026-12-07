@@ -42,8 +42,6 @@
 #include <vector>
 
 #include <blockforest/Initialization.h>
-#include <blockforest/loadbalancing/DynamicCurve.h>
-#include <blockforest/loadbalancing/NoPhantomData.h>
 #include <core/all.h>
 #include <core/Environment.h>
 #include <core/mpi/all.h>
@@ -63,6 +61,7 @@
 #include "domain/BoundarySetup.h"
 #include "domain/DomainInitialiser.h"
 #include "domain/DomainSetup.h"
+#include "domain/refinement/LevelCoupledCurveBalance.h"
 #include "farm_creator/WindFarm.h"
 #include "farm_creator/ConfigTurbineCreator.h"
 #include "output/Logging.h"
@@ -538,10 +537,10 @@ namespace turbine_core {
         forest.allowRefreshChangingDepth(false);  // force scaling is relative to the finest level
         forest.alwaysRebalanceInRefresh(false);   // balance only in refreshes that change the block levels
         if( rebalance ) {
-            // Distribute the blocks of each level evenly over the processes (Hilbert curve). Every process keeps the
-            // turbine (see above), and the data of migrated blocks is sent along in the refresh.
-            forest.setRefreshPhantomBlockMigrationPreparationFunction(
-                    walberla::blockforest::DynamicCurveBalance< walberla::blockforest::NoPhantomData >(true, true, true));
+            // Distribute the blocks of each level evenly over the processes (Hilbert curve), with the extra blocks
+            // of a level on the processes with the least work of the finer levels. Every process keeps the turbine
+            // (see above), and the data of migrated blocks is sent along in the refresh.
+            forest.setRefreshPhantomBlockMigrationPreparationFunction(turbine_core::refinement::LevelCoupledCurveBalance());
         }
         WALBERLA_LOG_INFO_ON_ROOT("Load balancing in refreshes: " << (rebalance ? "on" : "off"))
 
