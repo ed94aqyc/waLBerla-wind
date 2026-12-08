@@ -14,5 +14,6 @@ add_subdirectory(LBM_GPU_CP)
 add_subdirectory(GeneratedApp_gpu_uniform)
 add_subdirectory(GeneratedApp_gpu_staticRefinement)
 add_subdirectory(BenchmarkApp_gpu_staticRefinement)
+add_subdirectory(LondonArray_gpu_staticRefinement)
 endif()
 
