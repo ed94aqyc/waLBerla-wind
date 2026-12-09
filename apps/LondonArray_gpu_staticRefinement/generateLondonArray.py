@@ -24,7 +24,7 @@ Refinement strategy (numLevels = L, dx = finest spacing):
 Modes:
 
   * default (benchmark): 100 coarse time steps, all output disabled (no VTK, no Welford averaging, no turbine output,
-    no stability check), so that the run only measures the performance of the code (e.g. strong scaling).
+    no stability check, no remaining-time logger), so that the run only measures the performance of the code (e.g. strong scaling).
   * --production: 30 h of simulated time with VTK slices, Welford mean velocity and stability checks.
 
 Usage:  python3 generateLondonArray.py [--production] [--benchmarkSteps 100] [--diamLU 15] [--outDir .]
@@ -240,11 +240,13 @@ def prm(numLevels):
         timestepsComment = f"{simulationTimeSI / 3600:.1f} h"
         stabilityCheckFrequency = coarse_steps(stabilityCheckIntervalSI)
         powerOutputFrequency = coarse_steps(powerOutputIntervalSI) if powerOutputIntervalSI > 0 else 0
+        remainingTimeLoggerFrequency = 60
     else:
         timesteps = args.benchmarkSteps
         timestepsComment = f"benchmark: {timesteps * stepsPerCoarse} fine time steps = {timesteps * stepsPerCoarse * C_t:.0f} s"
         stabilityCheckFrequency = 0
         powerOutputFrequency = 0
+        remainingTimeLoggerFrequency = 0
     vtkFrequency = coarse_steps(vtkIntervalSI)
     sliceDistance = max(0.5, 0.5 * 2**numLevels)  # at least one cell layer on the coarsest level (several on finer ones)
 
@@ -338,7 +340,7 @@ DomainSetup
 Parameters
 {{
     timesteps              {timesteps};   // {timestepsComment}
-    remainingTimeLoggerFrequency 60; // in seconds
+    remainingTimeLoggerFrequency {remainingTimeLoggerFrequency}; // in seconds, 0 = off
     stabilityCheckFrequency {stabilityCheckFrequency};   // coarse time steps, 0 = off
     cudaEnabledMPI         1;   // set to 0 if the MPI library is not CUDA-aware
 

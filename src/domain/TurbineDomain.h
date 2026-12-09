@@ -26,6 +26,7 @@
 #include <blockforest/BlockForest.h>
 #include <core/math/AABB.h>
 #include <core/math/Vector3.h>
+#include <core/mpi/Reduce.h>
 #include <memory>
 
 #include "wind_turbine_core/ProjectDefines.h"
@@ -107,9 +108,20 @@ namespace turbine_core {
              * @brief If the BlockForest is changed this function has to be called in order to
              * update all internal caches!
              *
-             * Updates the local caches for local and neighbor AABBs.
+             * Updates the local caches for local and neighbor AABBs and the global turbine holder table.
+             * \attention Collective operation: must be called on all processes.
              */
             void refresh();
+
+            /// Does process \p rank own a block that intersects the AABB of turbine \p turbineIdx (index into the
+            /// turbine AABB list given to the constructor)? These are exactly the processes that keep the turbine
+            /// (see ConfigTurbineCreator). The table is built collectively, so all processes agree on it, which
+            /// makes it suitable to decide on both sides of a point-to-point exchange whether to communicate.
+            bool processHoldsTurbine(const uint_t rank, const uint_t turbineIdx) const {
+                WALBERLA_ASSERT_LESS(turbineIdx, nTurbines_)
+                WALBERLA_ASSERT_LESS(rank * nTurbines_ + turbineIdx, turbineHolders_.size())
+                return turbineHolders_[rank * nTurbines_ + turbineIdx] != walberla::uint8_t(0);
+            }
 
             bool isContainedInProcessSubdomain(uint_t rank, const Vector3<real_t> & pt) const;
             bool isContainedInLocalSubdomain(const Vector3<real_t>& pt, const real_t& radius) const;
@@ -175,6 +187,10 @@ namespace turbine_core {
             std::vector<Subdomain>  neighborSubdomains_;
             std::vector<uint_t>     neighborProcesses_;
 
+            /// global table (process-major): turbineHolders_[rank * nTurbines_ + t] != 0 if process rank holds turbine t
+            uint_t                       nTurbines_{0};
+            std::vector<walberla::uint8_t> turbineHolders_;
+
             const std::vector<AABB> &     turbineAABBs_;
         };
 
@@ -201,8 +217,7 @@ namespace turbine_core {
             neighborProcesses_.clear();
             unionOfLocalAABBs_ = AABB(Vector3<real_t>(real_t(0)), Vector3<real_t>(real_t(0)));
 
-            if (blockForest_->empty()) return;
-
+            // NOTE: no early return for an empty forest: the turbine holder table below is built collectively
             for (auto& iBlk : *blockForest_) {
 
                 const auto * blk = dynamic_cast<walberla::blockforest::Block*>(&iBlk);
@@ -265,6 +280,23 @@ namespace turbine_core {
                     prevRank = subdomain.rank;
                 }
             }
+
+            // global turbine holder table: which process holds (has a block intersecting) which turbine.
+            // The neighbor information above is process-local and incomplete (only neighbor blocks next to local
+            // turbine blocks are known), so two processes can disagree on whether they share a turbine. A
+            // point-to-point exchange per turbine then waits forever for a partner that skips it.
+            const auto nProcesses = uint_t(walberla::mpi::MPIManager::instance()->numProcesses());
+            nTurbines_ = turbineAABBs_.size();
+            turbineHolders_.assign(nProcesses * nTurbines_, walberla::uint8_t(0));
+            for (uint_t t = 0; t < nTurbines_; ++t) {
+                for (auto& localAABB : localAABBs_) {
+                    if (turbineAABBs_[t].intersects(localAABB)) {
+                        turbineHolders_[uint_t(ownRank_) * nTurbines_ + t] = walberla::uint8_t(1);
+                        break;
+                    }
+                }
+            }
+            walberla::mpi::allReduceInplace(turbineHolders_, walberla::mpi::MAX);
         }
 
         inline bool TurbineDomain::isContainedInProcessSubdomain(const uint_t rank, const Vector3<real_t> & pt) const {

@@ -516,7 +516,8 @@ namespace turbine_core {
         }
 
         // log remaining time
-        timeloop.addFuncAfterTimeStep( walberla::timing::RemainingTimeLogger( timeloop.getNrOfTimeSteps(), remainingTimeLoggerFrequency ), "Remaining time logger" );
+        if(remainingTimeLoggerFrequency > real_t(0)) // 0 -> off (a frequency of 0 would log every time step)
+            timeloop.addFuncAfterTimeStep( walberla::timing::RemainingTimeLogger( timeloop.getNrOfTimeSteps(), remainingTimeLoggerFrequency ), "Remaining time logger" );
 
         WALBERLA_MPI_WORLD_BARRIER()
         WALBERLA_LOG_INFO_ON_ROOT("Running timeloop...")

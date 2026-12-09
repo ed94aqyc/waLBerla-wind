@@ -34,7 +34,7 @@ DomainSetup
 Parameters
 {
     timesteps              100;   // benchmark: 400 fine time steps = 23 s
-    remainingTimeLoggerFrequency 60; // in seconds
+    remainingTimeLoggerFrequency 0; // in seconds, 0 = off
     stabilityCheckFrequency 0;   // coarse time steps, 0 = off
     cudaEnabledMPI         1;   // set to 0 if the MPI library is not CUDA-aware
 

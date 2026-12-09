@@ -126,9 +126,18 @@ namespace turbine_core {
                     if( domain.getNumLocalAABBs() == 0 )
                         return;
 
-                    // get receiver information for all processes
-                    const auto & neighbourProcesses = domain.getNeighborProcesses();
+                    // Communicate this turbine only with neighbour processes that also hold it. The decision must be
+                    // the same on both sides of every exchange (each one posts a receive for the other), hence it is
+                    // based on the global holder table and not on the incomplete local view of the neighbours.
+                    const auto ownRank = uint_t(walberla::mpi::MPIManager::instance()->rank());
+                    if( !domain.processHoldsTurbine(ownRank, turbineID) )
+                        return;
 
+                    std::vector<uint_t> neighbourProcesses;
+                    for( uint_t nbProcessRank : domain.getNeighborProcesses() ) {
+                        if( domain.processHoldsTurbine(nbProcessRank, turbineID) )
+                            neighbourProcesses.push_back(nbProcessRank);
+                    }
                     if(neighbourProcesses.empty())
                         return;
 
