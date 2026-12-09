@@ -260,6 +260,10 @@ namespace turbine_core {
                     if (neighbourProcesses.empty())
                         return;
 
+                    // host code below reads managed memory (internal::nBlades, ...); on pre-Pascal
+                    // GPUs this requires an idle device
+                    WALBERLA_GPU_CHECK(gpuDeviceSynchronize())
+
                     if (!turbineCharacteristicsSet_) {
                         getTurbineCharacteristics();
                     }

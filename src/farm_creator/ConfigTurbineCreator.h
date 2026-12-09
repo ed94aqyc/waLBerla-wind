@@ -172,8 +172,6 @@ namespace turbine_core {
                 const uint_t nPoints = towerEffect ? config.getParameter<uint_t>("nPointsTower", uint_t(20)) : uint_t(0);
                 const std::string towerFile = config.getParameter<std::string>( "towerDescription" );
 
-                WALBERLA_LOG_INFO_ON_ROOT("TowerEffect = " << towerEffect << ", nPoints = " << nPoints )
-
                 descriptionCache_->parseDescriptionFile(towerFile, nPoints);
 
                 // get widths and airfoil polars from the cache

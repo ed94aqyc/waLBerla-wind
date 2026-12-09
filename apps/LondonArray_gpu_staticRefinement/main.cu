@@ -540,8 +540,6 @@ namespace turbine_core {
         walberla::lbm::PerformanceEvaluation<FlagField_T> performance(blocks, flagFieldID, FluidFlagUID);
         performance.logResultOnRoot(timesteps, time);
 
-        farm.calculatePowerAndThrust();
-
         logging::WindTurbineApplicationLogger<domain::DomainSetup, domain::BoundarySetup, codegen::KernelInfo, TimingPolicy_T> logger {
             domainSetup, boundarySetup, windFarmConfig, &timing, performance.loggingString(timesteps, time)
         };
